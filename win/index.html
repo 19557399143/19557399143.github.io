@@ -1,0 +1,1685 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SimWin">
+<meta name="theme-color" content="#0a0d16">
+<title>SimWin · Windows 模拟器</title>
+<style>
+  :root{
+    --tb-h: 58px;
+    --accent: #4cc2ff;
+    --text: #eef2f8;
+    --muted: #97a1b2;
+    --stroke: rgba(255,255,255,.10);
+    --panel: rgba(30,30,34,.86);
+  }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; height:100%; overflow:hidden; }
+  body{
+    position:fixed; inset:0;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+    color:var(--text); background:#080b14;
+    user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
+    overscroll-behavior:none;
+  }
+
+  /* ───────── 壁纸 ───────── */
+  #wallpaper{ position:fixed; inset:0; z-index:0; transition:background .5s ease;
+    background:
+      radial-gradient(120% 90% at 18% 8%, #17336e 0%, transparent 58%),
+      radial-gradient(100% 80% at 86% 18%, #5d2a80 0%, transparent 54%),
+      radial-gradient(130% 100% at 50% 112%, #0b4a63 0%, transparent 60%),
+      linear-gradient(160deg,#060912,#0c1122 45%,#0e1526);
+  }
+  #wallpaper::after{ content:""; position:absolute; inset:0; filter:blur(48px); opacity:.9;
+    background:
+      radial-gradient(closest-side at 28% 30%, rgba(76,194,255,.30), transparent 72%),
+      radial-gradient(closest-side at 74% 58%, rgba(176,92,255,.24), transparent 72%),
+      radial-gradient(closest-side at 50% 92%, rgba(30,220,190,.14), transparent 70%);
+  }
+  body[data-wall="sunset"] #wallpaper{
+    background:
+      radial-gradient(110% 80% at 20% 10%, #7a2f4d 0%, transparent 60%),
+      radial-gradient(100% 80% at 82% 22%, #b5542c 0%, transparent 55%),
+      linear-gradient(160deg,#160a10,#2a1118 50%,#331a12);
+  }
+  body[data-wall="mono"] #wallpaper{
+    background:
+      radial-gradient(100% 80% at 30% 12%, #2c3340 0%, transparent 62%),
+      linear-gradient(160deg,#0a0c10,#14171d 55%,#0d1015);
+  }
+  body[data-wall="mono"] #wallpaper::after{ opacity:.35; }
+
+  /* ───────── 桌面 ───────── */
+  #desktop{ position:fixed; inset:0 0 calc(var(--tb-h) + env(safe-area-inset-bottom)) 0; z-index:1; }
+  #icons{
+    display:grid; grid-template-columns:repeat(4, 1fr); gap:2px;
+    padding:calc(14px + env(safe-area-inset-top)) 10px 10px; max-width:100%;
+  }
+  .icon{
+    display:flex; flex-direction:column; align-items:center; gap:6px;
+    padding:8px 2px 6px; border-radius:8px; border:1px solid transparent;
+    cursor:pointer; transition:background .12s, border-color .12s;
+  }
+  .icon:active{ background:rgba(255,255,255,.16); border-color:rgba(255,255,255,.22); }
+  .icon .ico{ width:50px; height:50px; }
+  .icon svg{ width:100%; height:100%; filter:drop-shadow(0 3px 7px rgba(0,0,0,.5)); }
+  .icon span{ font-size:11px; line-height:1.25; text-align:center; text-shadow:0 1px 3px rgba(0,0,0,.7); }
+
+  /* ───────── 窗口 ───────── */
+  #windows{ position:absolute; inset:0; pointer-events:none; }
+  .win{
+    position:absolute; display:flex; flex-direction:column; pointer-events:auto;
+    background:#1e1e21; border:1px solid var(--stroke); border-radius:10px; overflow:hidden;
+    box-shadow:0 28px 70px rgba(0,0,0,.62), 0 2px 8px rgba(0,0,0,.4);
+    animation:winIn .16s cubic-bezier(.2,.9,.3,1);
+  }
+  @keyframes winIn{ from{ opacity:0; transform:scale(.97) translateY(6px); } to{ opacity:1; transform:none; } }
+  .win-title{
+    flex:0 0 auto; height:36px; display:flex; align-items:center; gap:8px;
+    padding-left:11px; background:#2a2a2f; touch-action:none; cursor:default;
+  }
+  .win-title .ti{ width:16px; height:16px; flex:0 0 auto; }
+  .win-title .ti svg{ width:100%; height:100%; }
+  .win-title .t{ flex:1; min-width:0; font-size:12px; color:#d6dae2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .win-btns{ display:flex; height:100%; flex:0 0 auto; }
+  .win-btns button{
+    width:42px; height:100%; border:0; background:transparent; color:#c9ced8;
+    display:grid; place-items:center; padding:0; cursor:pointer;
+    transition:background .12s, color .12s;
+  }
+  .win-btns button svg{ width:10px; height:10px; stroke:currentColor; stroke-width:1.2; fill:none; }
+  .win-btns button:active{ background:rgba(255,255,255,.14); }
+  .win-btns button.close:active{ background:#e81123; color:#fff; }
+  .win-body{ flex:1; min-height:0; overflow:hidden; background:#1b1b1e; display:flex; flex-direction:column; }
+  .win.min{ display:none; }
+
+  @media (max-width:719px){
+    .win{ left:0!important; top:0!important; width:100%!important; height:100%!important; border-radius:0; border-width:0; }
+    .win [data-act="max"]{ display:none; }
+    .tbtn .lbl{ display:none; }
+    #icons{ grid-template-columns:repeat(4, 1fr); }
+  }
+  @media (min-width:720px){
+    #icons{ grid-template-columns:repeat(auto-fill, 92px); max-width:600px; }
+    .tbtn .lbl{ display:block; }
+    .tbtn{ padding:0 12px; }
+  }
+
+  /* ───────── 任务栏 ───────── */
+  #taskbar{
+    position:fixed; left:0; right:0; bottom:0; z-index:60;
+    height:calc(var(--tb-h) + env(safe-area-inset-bottom));
+    padding:0 8px env(safe-area-inset-bottom) 8px;
+    display:flex; align-items:center; gap:6px;
+    background:rgba(26,26,30,.80);
+    -webkit-backdrop-filter:blur(26px) saturate(160%); backdrop-filter:blur(26px) saturate(160%);
+    border-top:1px solid rgba(255,255,255,.08);
+  }
+  #startBtn{
+    flex:0 0 auto; width:44px; height:42px; border:0; border-radius:7px; background:transparent;
+    display:grid; place-items:center; cursor:pointer;
+  }
+  #startBtn:active, #startBtn.on{ background:rgba(255,255,255,.12); }
+  #startBtn svg{ width:20px; height:20px; }
+  #taskApps{ flex:1; min-width:0; display:flex; align-items:center; gap:4px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; }
+  #taskApps::-webkit-scrollbar{ display:none; }
+  .tbtn{
+    flex:0 0 auto; height:42px; min-width:42px; padding:0 10px; border:0; border-radius:7px;
+    background:transparent; display:flex; align-items:center; gap:8px; cursor:pointer;
+    position:relative; color:#dfe4ec;
+  }
+  .tbtn svg{ width:20px; height:20px; }
+  .tbtn .lbl{ font-size:12px; max-width:110px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .tbtn:active{ background:rgba(255,255,255,.12); }
+  .tbtn.on{ background:rgba(255,255,255,.10); }
+  .tbtn.on::after{
+    content:""; position:absolute; left:50%; bottom:2px; transform:translateX(-50%);
+    width:16px; height:2px; border-radius:2px; background:var(--accent);
+  }
+  .tbtn.idle{ opacity:.55; }
+  #tray{ flex:0 0 auto; display:flex; align-items:center; gap:6px; padding:0 4px 0 8px; }
+  #clock{ text-align:right; line-height:1.15; font-variant-numeric:tabular-nums; cursor:pointer; padding:4px 6px; border-radius:6px; }
+  #clock:active{ background:rgba(255,255,255,.1); }
+  #clock b{ display:block; font-size:13px; font-weight:500; }
+  #clock span{ display:block; font-size:10px; color:var(--muted); }
+
+  /* ───────── 开始菜单 ───────── */
+  #startMenu{
+    position:fixed; left:50%; z-index:70;
+    bottom:calc(var(--tb-h) + env(safe-area-inset-bottom) + 10px);
+    width:min(540px, calc(100% - 16px)); height:min(70vh, 600px);
+    transform:translateX(-50%) translateY(14px) scale(.985); opacity:0; pointer-events:none;
+    transition:transform .2s cubic-bezier(.2,.85,.3,1), opacity .16s ease;
+    background:rgba(32,32,37,.90);
+    -webkit-backdrop-filter:blur(30px) saturate(170%); backdrop-filter:blur(30px) saturate(170%);
+    border:1px solid var(--stroke); border-radius:14px;
+    box-shadow:0 30px 80px rgba(0,0,0,.6);
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  #startMenu.open{ transform:translateX(-50%) translateY(0) scale(1); opacity:1; pointer-events:auto; }
+  .sm-top{ padding:16px 16px 6px; }
+  .sm-search{
+    display:flex; align-items:center; gap:8px; height:36px; padding:0 12px;
+    background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.10); border-radius:18px;
+  }
+  .sm-search svg{ width:14px; height:14px; stroke:#9aa4b4; stroke-width:1.6; fill:none; flex:0 0 auto; }
+  .sm-search input{
+    flex:1; min-width:0; background:transparent; border:0; outline:0; color:var(--text);
+    font-size:14px; font-family:inherit;
+  }
+  .sm-search input::placeholder{ color:#8b95a5; }
+  .sm-sec{ display:flex; align-items:center; justify-content:space-between; padding:14px 20px 8px; }
+  .sm-sec b{ font-size:12px; font-weight:600; color:#dfe4ec; }
+  .sm-sec i{ font-size:10.5px; color:#8b95a5; font-style:normal; }
+  .sm-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:4px; padding:0 10px; overflow-y:auto; }
+  .sm-item{
+    display:flex; flex-direction:column; align-items:center; gap:7px; padding:12px 4px;
+    border-radius:8px; cursor:pointer; border:0; background:transparent; color:var(--text);
+  }
+  .sm-item:active{ background:rgba(255,255,255,.10); }
+  .sm-item .ico{ width:34px; height:34px; }
+  .sm-item svg{ width:100%; height:100%; }
+  .sm-item span{ font-size:10.5px; line-height:1.2; text-align:center; color:#cfd5df; }
+  .sm-bottom{
+    margin-top:auto; display:flex; align-items:center; gap:10px;
+    padding:10px 18px calc(12px); border-top:1px solid rgba(255,255,255,.07);
+    background:rgba(255,255,255,.03);
+  }
+  .sm-user{ display:flex; align-items:center; gap:9px; flex:1; }
+  .sm-avatar{
+    width:30px; height:30px; border-radius:50%; display:grid; place-items:center;
+    background:linear-gradient(135deg,#4cc2ff,#7a5cff); color:#fff; font-size:12px; font-weight:600;
+  }
+  .sm-user b{ font-size:12px; font-weight:500; color:#e6eaf1; }
+  #powerBtn{
+    width:34px; height:34px; border:0; border-radius:7px; background:transparent; color:#cfd5df;
+    display:grid; place-items:center; cursor:pointer;
+  }
+  #powerBtn:active{ background:rgba(232,17,35,.8); color:#fff; }
+  #powerBtn svg{ width:16px; height:16px; stroke:currentColor; stroke-width:1.6; fill:none; }
+
+  /* ───────── 关机 ───────── */
+  #shutdown{
+    position:fixed; inset:0; z-index:200; background:#000; display:none;
+    align-items:center; justify-content:center; flex-direction:column; gap:26px;
+  }
+  #shutdown.show{ display:flex; animation:fade .4s ease; }
+  @keyframes fade{ from{opacity:0} to{opacity:1} }
+  #shutdown .msg{ font-size:13px; color:#5d6470; letter-spacing:.05em; }
+  #powerOn{
+    width:56px; height:56px; border-radius:50%; border:1px solid #2b3038; background:#0c0e12;
+    color:#8e97a5; display:grid; place-items:center; cursor:pointer;
+  }
+  #powerOn:active{ border-color:var(--accent); color:var(--accent); }
+  #powerOn svg{ width:22px; height:22px; stroke:currentColor; stroke-width:1.5; fill:none; }
+
+  /* ───────── 应用通用 ───────── */
+  .app{ flex:1; min-height:0; display:flex; flex-direction:column; background:#1b1b1e; color:#e8ecf3; }
+  .bar{
+    flex:0 0 auto; display:flex; align-items:center; gap:8px; padding:8px 10px;
+    background:#232327; border-bottom:1px solid rgba(255,255,255,.07);
+  }
+  .bar button{
+    flex:0 0 auto; height:28px; padding:0 11px; border-radius:6px; border:1px solid rgba(255,255,255,.12);
+    background:rgba(255,255,255,.05); color:#dfe4ec; font-size:12px; font-family:inherit; cursor:pointer;
+    white-space:nowrap;
+  }
+  .bar button:active{ background:rgba(255,255,255,.16); }
+  .bar .hint{ margin-left:auto; font-size:10.5px; color:#7f8899; }
+
+  /* 记事本 */
+  #np-text{
+    flex:1; min-height:0; width:100%; resize:none; border:0; outline:0; padding:14px;
+    background:#1b1b1e; color:#e8ecf3; font-family:ui-monospace,Menlo,Consolas,monospace;
+    font-size:15px; line-height:1.65;
+  }
+  /* TXT / BAT 文件编辑区 */
+  #f-text{
+    flex:1; min-height:60px; width:100%; resize:none; border:0; outline:0; padding:14px;
+    background:#1b1b1e; color:#e8ecf3; font-family:ui-monospace,Menlo,Consolas,monospace;
+    font-size:14px; line-height:1.6;
+  }
+
+  /* 计算器 */
+  .calc{ flex:1; display:flex; flex-direction:column; padding:10px; gap:8px; background:#18181b; }
+  .calc-display{ padding:14px 16px; text-align:right; background:#141416; border-radius:10px; }
+  .calc-display .expr{ min-height:16px; font-size:11.5px; color:#7f8899; word-break:break-all; }
+  .calc-display .val{ font-size:32px; font-weight:300; letter-spacing:.5px; overflow:hidden; text-overflow:ellipsis; }
+  .calc-keys{ flex:1; display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
+  .calc-keys button{
+    border:0; border-radius:8px; background:#28282d; color:#eef2f8;
+    font-size:18px; font-family:inherit; cursor:pointer; transition:background .1s;
+  }
+  .calc-keys button:active{ background:#3a3a41; }
+  .calc-keys .op{ background:#2f4050; color:#bfe4ff; }
+  .calc-keys .op:active{ background:#3b5468; }
+  .calc-keys .fn{ background:#33333a; color:#c9ced8; font-size:16px; }
+  .calc-keys .eq{ background:var(--accent); color:#04222f; font-weight:600; }
+  .calc-keys .eq:active{ background:#6fd0ff; }
+
+  /* 画板 */
+  .paint{ flex:1; display:flex; flex-direction:column; min-height:0; }
+  .paint .bar{ gap:6px; overflow-x:auto; }
+  .swatch{ width:22px; height:22px; border-radius:50%; border:2px solid transparent; flex:0 0 auto; cursor:pointer; padding:0; }
+  .swatch.on{ border-color:#fff; box-shadow:0 0 0 2px rgba(255,255,255,.2); }
+  .canvas-wrap{ flex:1; min-height:0; position:relative; background:#fff; }
+  .canvas-wrap canvas{ position:absolute; inset:0; width:100%; height:100%; touch-action:none; }
+
+  /* 终端 */
+  .term{ flex:1; min-height:0; display:flex; flex-direction:column; background:#0c0c0e; padding:12px;
+    font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; line-height:1.55; color:#cfd6e0; overflow:hidden; }
+  .term-out{ flex:1; overflow-y:auto; white-space:pre-wrap; word-break:break-word; }
+  .term-out .path{ color:#7ee0a0; }
+  .term-out .err{ color:#ff8b8b; }
+  .term-out .dim{ color:#7f8899; }
+  .term-line{ display:flex; align-items:center; gap:6px; padding-top:6px; }
+  .term-line .ps{ color:#7ee0a0; flex:0 0 auto; }
+  .term-line input{ flex:1; min-width:0; background:transparent; border:0; outline:0; color:#eef2f8;
+    font-family:inherit; font-size:13px; }
+
+  /* 设置 */
+  .settings{ flex:1; overflow-y:auto; padding:16px 16px 24px; }
+  .settings h2{ font-size:12px; font-weight:600; color:#9aa4b4; margin:18px 0 10px; letter-spacing:.04em; }
+  .settings h2:first-child{ margin-top:0; }
+  .wall-list{ display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .wall-opt{ border:2px solid transparent; border-radius:9px; overflow:hidden; cursor:pointer; background:#000; padding:0; }
+  .wall-opt.on{ border-color:var(--accent); }
+  .wall-opt .prev{ height:56px; }
+  .wall-opt .prev.a{ background:radial-gradient(80% 80% at 20% 15%,#2a63c9,transparent 60%),radial-gradient(80% 80% at 85% 70%,#7a3bb5,transparent 60%),linear-gradient(160deg,#080b16,#131a2c); }
+  .wall-opt .prev.b{ background:radial-gradient(80% 80% at 20% 15%,#a0425f,transparent 60%),radial-gradient(80% 80% at 85% 70%,#c26a35,transparent 60%),linear-gradient(160deg,#160a10,#2a1118); }
+  .wall-opt .prev.c{ background:radial-gradient(80% 80% at 25% 15%,#39414f,transparent 65%),linear-gradient(160deg,#0a0c10,#171b21); }
+  .wall-opt span{ display:block; font-size:10.5px; color:#b9c1cd; padding:5px 0; text-align:center; }
+  .colors{ display:flex; gap:10px; }
+  .colors button{ width:30px; height:30px; border-radius:50%; border:2px solid transparent; cursor:pointer; padding:0; }
+  .colors button.on{ border-color:#fff; }
+  .row{ display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 12px;
+    background:rgba(255,255,255,.045); border:1px solid rgba(255,255,255,.07); border-radius:8px; margin-bottom:8px; }
+  .row .k{ font-size:12.5px; color:#dfe4ec; }
+  .row .v{ font-size:11.5px; color:#8b95a5; text-align:right; max-width:60%; word-break:break-all; }
+
+  /* 信息页 */
+  .info{ flex:1; overflow-y:auto; padding:18px; }
+  .info .hero{ display:flex; align-items:center; gap:14px; margin-bottom:18px; }
+  .info .hero .big{ width:56px; height:56px; }
+  .info .hero h1{ font-size:15px; font-weight:600; margin:0 0 3px; }
+  .info .hero p{ margin:0; font-size:11.5px; color:#8b95a5; }
+  .info .note{ margin-top:16px; font-size:11px; line-height:1.7; color:#7f8899; }
+
+  /* 空回收站 */
+  .empty{ flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; color:#6f7887; }
+  .empty .ico{ width:64px; height:64px; opacity:.55; }
+  .empty p{ font-size:12px; margin:0; }
+
+  /* 上下文菜单 */
+  #ctxMenu{
+    position:fixed; z-index:150; min-width:190px; padding:5px;
+    background:rgba(40,40,45,.96);
+    -webkit-backdrop-filter:blur(20px); backdrop-filter:blur(20px);
+    border:1px solid rgba(255,255,255,.12); border-radius:10px;
+    box-shadow:0 18px 50px rgba(0,0,0,.55);
+    display:none;
+  }
+  #ctxMenu.show{ display:block; animation:winIn .12s ease-out; }
+  #ctxMenu button{
+    display:block; width:100%; border:0; background:transparent; color:#e6eaf1;
+    font-size:13px; font-family:inherit; padding:9px 12px; border-radius:6px;
+    cursor:pointer; text-align:left;
+  }
+  #ctxMenu button:active{ background:rgba(255,255,255,.12); }
+  #ctxMenu button.danger{ color:#ff9c9c; }
+  #ctxMenu .sep{ height:1px; background:rgba(255,255,255,.09); margin:4px 8px; }
+
+  /* BAT 文件运行输出 */
+  .bat-out{
+    flex:0 0 auto; height:38%; min-height:110px; overflow-y:auto;
+    background:#0c0c0e; color:#cfd6e0; padding:10px 12px;
+    border-top:1px solid rgba(255,255,255,.08);
+    font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; line-height:1.55;
+    white-space:pre-wrap; word-break:break-word;
+  }
+  .bat-out .dim{ color:#7f8899; }
+  .bat-out .err{ color:#ff8b8b; }
+  .bar button.run{ background:rgba(76,194,255,.16); border-color:rgba(76,194,255,.4); color:#bfe4ff; }
+
+  /* 账户表单 */
+  .field{ margin-bottom:10px; }
+  .field label{ display:block; font-size:11px; color:#9aa4b4; margin-bottom:5px; }
+  .field input{
+    width:100%; height:38px; padding:0 12px;
+    background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.12);
+    border-radius:8px; color:var(--text); font-size:16px; font-family:inherit; outline:none;
+  }
+  .field input:focus{ border-color:var(--accent); }
+  .form-row{ display:flex; gap:8px; margin-bottom:4px; }
+  .form-row button{
+    flex:1; height:36px; border-radius:8px; border:1px solid rgba(255,255,255,.14);
+    background:rgba(255,255,255,.07); color:#dfe4ec; font-size:13px; font-family:inherit; cursor:pointer;
+  }
+  .form-row button.primary{ background:var(--accent); border-color:transparent; color:#062033; font-weight:600; }
+  .form-row button:active{ filter:brightness(.85); }
+  .msg{ font-size:12px; margin-top:10px; min-height:16px; }
+  .msg.err{ color:#ff9c9c; }
+  .msg.ok{ color:#7ee0a0; }
+  .inline-btn{
+    height:28px; padding:0 12px; border-radius:6px; border:1px solid rgba(255,255,255,.14);
+    background:rgba(255,255,255,.06); color:#ffb3b3; font-size:12px; font-family:inherit; cursor:pointer;
+  }
+  .dlg-btns{ display:flex; gap:10px; margin-top:16px; }
+  .dlg-btns button{
+    height:34px; padding:0 16px; border-radius:7px; border:1px solid rgba(255,255,255,.14);
+    background:rgba(255,255,255,.06); color:#dfe4ec; font-size:12.5px; font-family:inherit; cursor:pointer;
+  }
+  .dlg-btns button.primary{ background:var(--accent); border-color:transparent; color:#062033; font-weight:600; }
+  .dim2{ font-size:10.5px; color:#6f7887; margin-top:10px; }
+  .sm-avatar.mini{ width:22px; height:22px; font-size:10px; display:inline-grid; vertical-align:middle; margin-right:8px; }
+
+  /* 文件资源管理器 */
+  .flist{ flex:1; min-height:0; overflow-y:auto; padding:8px 10px; }
+  .frow{
+    display:flex; align-items:center; gap:10px; padding:9px 10px; margin-bottom:6px;
+    background:rgba(255,255,255,.04); border:1px solid rgba(255,255,255,.07); border-radius:8px;
+  }
+  .frow .fi{ width:26px; height:26px; flex:0 0 auto; }
+  .frow .fi svg{ width:100%; height:100%; }
+  .frow .fn{ flex:1; min-width:0; font-size:13px; color:#e6eaf1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+  .frow .fs{ flex:0 0 auto; font-size:10.5px; color:#7f8899; }
+  .frow button{
+    flex:0 0 auto; height:26px; padding:0 9px; border-radius:6px;
+    border:1px solid rgba(255,255,255,.12); background:rgba(255,255,255,.05);
+    color:#dfe4ec; font-size:11px; font-family:inherit; cursor:pointer;
+  }
+  .frow button:active{ background:rgba(255,255,255,.15); }
+  .frow button.del{ color:#ff9c9c; }
+</style>
+</head>
+<body data-wall="bloom">
+<div id="wallpaper"></div>
+
+<div id="desktop">
+  <div id="icons"></div>
+  <div id="windows"></div>
+</div>
+
+<div id="taskbar">
+  <button id="startBtn" aria-label="开始"></button>
+  <div id="taskApps"></div>
+  <div id="tray"><div id="clock"><b>--:--</b><span>--/--</span></div></div>
+</div>
+
+<div id="startMenu">
+  <div class="sm-top">
+    <div class="sm-search">
+      <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+      <input id="smSearch" type="text" placeholder="搜索应用、设置和文档" autocomplete="off">
+    </div>
+  </div>
+  <div class="sm-sec"><b>已固定</b><i>全部应用 ›</i></div>
+  <div class="sm-grid" id="smGrid"></div>
+  <div class="sm-bottom">
+    <div class="sm-user" id="smUser"><div class="sm-avatar" id="smAvatar">G</div><b id="smName">访客 Guest</b></div>
+    <button id="powerBtn" aria-label="关机">
+      <svg viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.5 6.8a8 8 0 1 0 11 0"/></svg>
+    </button>
+  </div>
+</div>
+
+<div id="ctxMenu"></div>
+
+<div id="shutdown">
+  <div class="msg">系统已关机</div>
+  <button id="powerOn" aria-label="开机">
+    <svg viewBox="0 0 24 24"><path d="M12 3v9"/><path d="M6.5 6.8a8 8 0 1 0 11 0"/></svg>
+  </button>
+</div>
+
+<script>
+(function(){
+  "use strict";
+
+  /* ══════════════════ 图标（内联 SVG，48 网格） ══════════════════ */
+  const ICON = {
+    pc: '<svg viewBox="0 0 48 48"><rect x="6" y="8" width="36" height="25" rx="3.5" fill="#4a90e2"/><rect x="9" y="11" width="30" height="19" rx="2" fill="#e6f2ff"/><rect x="21" y="33" width="6" height="5" fill="#8fa6bf"/><rect x="13" y="38" width="22" height="3.5" rx="1.75" fill="#7c93ab"/></svg>',
+    bin: '<svg viewBox="0 0 48 48"><path d="M13 16h22l-2.6 24.2A3 3 0 0 1 29.4 43H18.6a3 3 0 0 1-3-2.8z" fill="#8ea3bb"/><path d="M13 16h22l-.5 4.5H13.5z" fill="#a8bccf"/><rect x="10" y="10.5" width="28" height="5" rx="2.5" fill="#6e839b"/><rect x="19.5" y="7" width="9" height="3.5" rx="1.75" fill="#6e839b"/><path d="M21 24v14M27 24v14" stroke="#6e839b" stroke-width="2" stroke-linecap="round"/></svg>',
+    notepad: '<svg viewBox="0 0 48 48"><rect x="8" y="6" width="32" height="36" rx="4" fill="#f7f9fc"/><rect x="8" y="6" width="32" height="9" rx="4" fill="#4a90e2"/><path d="M14 22h20M14 28h20M14 34h13" stroke="#9fb0c4" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    calc: '<svg viewBox="0 0 48 48"><rect x="9" y="5" width="30" height="38" rx="5" fill="#2f3d4f"/><rect x="13" y="9" width="22" height="10" rx="2.5" fill="#7ed0ff"/><g fill="#e9f0f8"><rect x="13" y="23" width="5.5" height="5" rx="1.4"/><rect x="21.2" y="23" width="5.5" height="5" rx="1.4"/><rect x="29.5" y="23" width="5.5" height="5" rx="1.4"/><rect x="13" y="31" width="5.5" height="7" rx="1.4"/><rect x="21.2" y="31" width="5.5" height="7" rx="1.4"/><rect x="29.5" y="31" width="5.5" height="7" rx="1.4"/></g></svg>',
+    paint: '<svg viewBox="0 0 48 48"><rect x="6" y="8" width="36" height="32" rx="5" fill="#ffffff"/><circle cx="16" cy="19" r="5" fill="#ec5353"/><circle cx="28" cy="24" r="5" fill="#f5c542"/><circle cx="17" cy="31" r="5" fill="#4aa3f0"/><path d="M37 12 27 22" stroke="#5a6472" stroke-width="3.4" stroke-linecap="round"/><path d="M37 12l3-3" stroke="#2f3a48" stroke-width="3.4" stroke-linecap="round"/></svg>',
+    term: '<svg viewBox="0 0 48 48"><rect x="5" y="8" width="38" height="32" rx="4" fill="#0f1216"/><rect x="5" y="8" width="38" height="6" rx="4" fill="#2a3038"/><path d="M12 23l5 4-5 4" stroke="#57d98a" stroke-width="2.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M21 31h9" stroke="#7fb2ff" stroke-width="2.8" stroke-linecap="round"/></svg>',
+    settings: '<svg viewBox="0 0 48 48"><g fill="#9fb3c8"><rect x="21" y="4" width="6" height="9" rx="2"/><rect x="21" y="35" width="6" height="9" rx="2"/><rect x="4" y="21" width="9" height="6" rx="2"/><rect x="35" y="21" width="9" height="6" rx="2"/></g><circle cx="24" cy="24" r="13" fill="#8fa6bf"/><circle cx="24" cy="24" r="6.5" fill="#1b1b1e"/><circle cx="24" cy="24" r="3.2" fill="#cfe0f0"/></svg>',
+    account: '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#4a90e2"/><circle cx="24" cy="18.5" r="7.5" fill="#e6f2ff"/><path d="M11.5 38.5a13 13 0 0 1 25 0 20 20 0 0 1-25 0z" fill="#e6f2ff"/></svg>',
+    folder: '<svg viewBox="0 0 48 48"><path d="M6 12a3 3 0 0 1 3-3h9l4 4h17a3 3 0 0 1 3 3v20a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3z" fill="#f0b62f"/><path d="M6 18h36v18a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3z" fill="#ffd469"/></svg>',
+    explorer: '<svg viewBox="0 0 48 48"><path d="M6 12a3 3 0 0 1 3-3h9l4 4h17a3 3 0 0 1 3 3v20a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3z" fill="#f0b62f"/><path d="M6 18h36v18a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3z" fill="#ffd469"/></svg>'
+  };
+
+  /* ══════════════════ 应用注册表 ══════════════════ */
+  const APPS = {
+    pc:       { name:'此电脑',   size:[720,480], build:buildPC },
+    explorer: { name:'文件',     size:[640,500], build:buildExplorer },
+    bin:      { name:'回收站',   size:[520,380], build:buildBin },
+    notepad:  { name:'记事本',   size:[640,460], build:buildNotepad },
+    calc:     { name:'计算器',   size:[330,500], build:buildCalc },
+    paint:    { name:'画板',     size:[660,480], build:buildPaint },
+    term:     { name:'终端',     size:[660,420], build:buildTerm },
+    settings: { name:'设置',     size:[560,520], build:buildSettings },
+    account:  { name:'账户',     size:[440,620], build:buildAccount }
+  };
+
+  const $ = s => document.querySelector(s);
+  const iconsEl = $('#icons'), windowsEl = $('#windows'), taskAppsEl = $('#taskApps');
+  const startMenu = $('#startMenu'), gridEl = $('#smGrid');
+  const wins = {};          // id -> { el, taskBtn, min }
+  let zTop = 10, cascade = 0;
+
+  /* ══════════════════ 文件系统（TXT / BAT，存本机） ══════════════════ */
+  const FILE_ICONS = {
+    txt: '<svg viewBox="0 0 48 48"><path d="M11 4h18l10 10v26a4 4 0 0 1-4 4H11a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z" fill="#f5f8fc"/><path d="M29 4l10 10H29z" fill="#c2d2e4"/><path d="M15 22h18M15 27h18M15 32h11" stroke="#a9b8c9" stroke-width="2.2" stroke-linecap="round"/><rect x="8" y="34" width="26" height="10" rx="2" fill="#4a90e2"/><text x="21" y="42" font-size="7.5" font-weight="bold" fill="#fff" text-anchor="middle" font-family="Arial,Helvetica,sans-serif">TXT</text></svg>',
+    bat: '<svg viewBox="0 0 48 48"><path d="M11 4h18l10 10v26a4 4 0 0 1-4 4H11a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z" fill="#22262e"/><path d="M29 4l10 10H29z" fill="#3a414c"/><path d="M14 21l5 4-5 4" stroke="#57d98a" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M23 29h7" stroke="#57d98a" stroke-width="2.4" stroke-linecap="round"/><rect x="8" y="34" width="26" height="10" rx="2" fill="#2f3d4f"/><text x="21" y="42" font-size="7.5" font-weight="bold" fill="#7ee0a0" text-anchor="middle" font-family="Arial,Helvetica,sans-serif">BAT</text></svg>',
+    unknown: '<svg viewBox="0 0 48 48"><path d="M11 4h18l10 10v26a4 4 0 0 1-4 4H11a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4z" fill="#f5f8fc"/><path d="M29 4l10 10H29z" fill="#c2d2e4"/><path d="M14 38h20" stroke="#dfe6ee" stroke-width="2.4" stroke-linecap="round"/><circle cx="24" cy="22" r="10" fill="#f2b43c"/><text x="24" y="27.5" font-size="13" font-weight="bold" fill="#fff" text-anchor="middle" font-family="Arial,Helvetica,sans-serif">?</text></svg>'
+  };
+
+  const BAT_TEMPLATE = '@echo off\r\necho Hello, SimWin!\r\necho.\r\necho 当前时间: %time%\r\necho 随机数: %random%\r\npause';
+
+  /* ── 账户系统（本机演示，密码仅混淆存储） ── */
+  const ACCOUNTS_KEY = 'simwin.accounts';
+  function getAccounts(){
+    try { return JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '{}'); } catch(e){ return {}; }
+  }
+  function hashPass(s){
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = (((h << 5) + h) ^ s.charCodeAt(i)) >>> 0;
+    return 'h' + h.toString(36);
+  }
+  function currentUser(){
+    try { return localStorage.getItem('simwin.session') || 'guest'; } catch(e){ return 'guest'; }
+  }
+  function setSession(u){
+    try { localStorage.setItem('simwin.session', u); } catch(e){}
+  }
+  function filesKey(){ return 'simwin.files.' + currentUser(); }
+
+  let FILES = [];
+  function loadFiles(){
+    try { FILES = JSON.parse(localStorage.getItem(filesKey()) || '[]') || []; } catch(e){ FILES = []; }
+  }
+  function saveFiles(){
+    try { localStorage.setItem(filesKey(), JSON.stringify(FILES)); return true; } catch(e){ return false; }
+  }
+  loadFiles();
+
+  /* ── 上传 / 下载 / 文件工具 ── */
+  const TEXT_EXTS = ['txt','bat','cmd','md','markdown','csv','tsv','py','js','mjs','ts','json','html','htm','css','log','xml','yaml','yml','ini','cfg','conf','sh','c','h','cpp','java','sql','tex','svg','env'];
+
+  function formatSize(n){
+    if (n < 1024) return n + ' B';
+    if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
+    return (n / 1048576).toFixed(2) + ' MB';
+  }
+  function fileSize(f){
+    if (f.size !== undefined) return f.size;
+    try { return new Blob([f.content || '']).size; } catch(e){ return (f.content || '').length; }
+  }
+  function fileExt(name){
+    const dot = name.lastIndexOf('.');
+    return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
+  }
+  function uniqueName(name){
+    if (!FILES.some(f => f.name === name)) return name;
+    const dot = name.lastIndexOf('.');
+    const base = dot > 0 ? name.slice(0, dot) : name;
+    const ext = dot > 0 ? name.slice(dot) : '';
+    let n = 2, nn;
+    do { nn = base + ' (' + (n++) + ')' + ext; } while (FILES.some(f => f.name === nn));
+    return nn;
+  }
+
+  /* 把模拟器文件导出为真实文件下载到设备 */
+  function downloadFile(f){
+    let blob;
+    try {
+      if (f.data){
+        const bstr = atob(String(f.data).split(',')[1] || '');
+        const u8 = new Uint8Array(bstr.length);
+        for (let i = 0; i < bstr.length; i++) u8[i] = bstr.charCodeAt(i);
+        blob = new Blob([u8], { type: f.mime || 'application/octet-stream' });
+      } else {
+        blob = new Blob([f.content || ''], { type: 'text/plain;charset=utf-8' });
+      }
+    } catch(e){ alert('下载失败：文件数据无效'); return; }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = f.name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  /* 从设备导入文件（input file），文本可编辑、二进制存副本 */
+  function importDeviceFile(file){
+    if (file.size > 3 * 1048576){ alert('「' + file.name + '」超过 3MB，模拟器存储暂不支持导入'); return; }
+    const ext = fileExt(file.name);
+    const isText = TEXT_EXTS.indexOf(ext) >= 0 || (file.type && file.type.indexOf('text/') === 0);
+    const reader = new FileReader();
+    reader.onload = () => {
+      const f = {
+        id: 'f' + Date.now().toString(36) + Math.floor(Math.random() * 1e4),
+        type: isText ? (ext === 'txt' ? 'txt' : (ext === 'bat' || ext === 'cmd') ? 'bat' : 'other') : 'other',
+        name: uniqueName(file.name),
+        mime: file.type || '',
+        size: file.size
+      };
+      if (isText) f.content = String(reader.result); else f.data = String(reader.result);
+      FILES.push(f);
+      if (!saveFiles()){ FILES.pop(); alert('本机存储空间不足，导入失败'); return; }
+      renderIcons();
+    };
+    if (isText) reader.readAsText(file); else reader.readAsDataURL(file);
+  }
+
+  /* 文件列表渲染（文件资源管理器用，文件变化时同步刷新） */
+  function renderFileList(box){
+    if (!box) return;
+    if (!FILES.length){
+      box.innerHTML = '<div class="empty"><div class="ico">' + ICON.folder + '</div><p>这个账户还没有文件</p><p class="dim2">用上方按钮新建，或从手机上传文件</p></div>';
+      return;
+    }
+    box.innerHTML = '';
+    FILES.slice().reverse().forEach(f => {
+      const row = document.createElement('div');
+      row.className = 'frow';
+      const ico = FILE_ICONS[f.type] || FILE_ICONS.unknown;
+      row.innerHTML =
+        '<div class="fi">' + ico + '</div>' +
+        '<span class="fn">' + escapeHtml(f.name) + '</span>' +
+        '<span class="fs">' + formatSize(fileSize(f)) + '</span>' +
+        '<button data-a="open">打开</button>' +
+        '<button data-a="dl">下载</button>' +
+        '<button data-a="del" class="del">删除</button>';
+      row.querySelector('[data-a="open"]').addEventListener('click', () => openFile(f));
+      row.querySelector('[data-a="dl"]').addEventListener('click', () => downloadFile(f));
+      row.querySelector('[data-a="del"]').addEventListener('click', () => {
+        if (!confirm('确定删除 "' + f.name + '" 吗？')) return;
+        FILES = FILES.filter(x => x !== f);
+        saveFiles();
+        const wid = 'file:' + f.id;
+        if (wins[wid]) closeWin(wid);
+        renderIcons();
+      });
+      box.appendChild(row);
+    });
+  }
+
+  function buildExplorer(body){
+    body.innerHTML =
+      '<div class="app">' +
+        '<div class="bar">' +
+          '<button data-a="upload">上传文件</button>' +
+          '<button data-a="ntxt">新建TXT</button>' +
+          '<button data-a="nbat">新建BAT</button>' +
+          '<button data-a="nother">新建其他…</button>' +
+          '<input type="file" id="up-input" multiple style="display:none">' +
+          '<span class="hint" id="ex-hint"></span>' +
+        '</div>' +
+        '<div class="flist" id="flist"></div>' +
+      '</div>';
+    const up = body.querySelector('#up-input');
+    const hint = body.querySelector('#ex-hint');
+    const flist = body.querySelector('#flist');
+    renderFileList(flist);
+    up.addEventListener('change', () => {
+      const n = up.files.length;
+      for (let i = 0; i < n; i++) importDeviceFile(up.files[i]);
+      up.value = '';
+      setTimeout(() => {
+        hint.textContent = '上传完成';
+        setTimeout(() => { hint.textContent = ''; }, 3000);
+      }, 600);
+    });
+    body.querySelector('[data-a="upload"]').addEventListener('click', () => up.click());
+    body.querySelector('[data-a="ntxt"]').addEventListener('click', () => newFile('txt'));
+    body.querySelector('[data-a="nbat"]').addEventListener('click', () => newFile('bat'));
+    body.querySelector('[data-a="nother"]').addEventListener('click', () => newOtherFile());
+  }
+
+  /* 切换账户：关闭所有文件窗口，重新加载该账户的文件 */
+  function switchUser(u){
+    Object.keys(wins).forEach(k => { if (k.indexOf('file:') === 0) closeWin(k); });
+    setSession(u);
+    loadFiles();
+    renderIcons();
+    refreshUserBadge();
+  }
+
+  function refreshUserBadge(){
+    const u = currentUser();
+    const letter = (u === 'guest' ? 'G' : u.charAt(0)).toUpperCase();
+    $('#smAvatar').textContent = letter;
+    $('#smName').textContent = u === 'guest' ? '访客 Guest' : u;
+  }
+
+  /* ── 文件创建 ── */
+  function createFileObj(type, name, content, ext){
+    const f = {
+      id: 'f' + Date.now().toString(36) + Math.floor(Math.random() * 1e4),
+      type: type,
+      name: name,
+      content: content || ''
+    };
+    if (ext) f.ext = ext;
+    FILES.push(f);
+    saveFiles();
+    renderIcons();
+    openFile(f);
+    return f;
+  }
+
+  function newNamed(type, name){
+    if (FILES.some(f => f.name === name)){ alert('已存在同名文件'); return; }
+    const base = type === 'txt' ? '新建文本文档' : '新建批处理';
+    const ext = type === 'txt' ? '.txt' : '.bat';
+    if (name === undefined || name === null){
+      let n0 = base + ext, n = 2;
+      while (FILES.some(f => f.name === n0)) n0 = base + ' (' + (n++) + ')' + ext;
+      name = n0;
+    }
+    createFileObj(type, name, type === 'txt' ? '' : BAT_TEMPLATE);
+  }
+
+  function newFile(type){
+    newNamed(type, undefined);
+  }
+
+  function newOtherFile(){
+    const name = prompt('输入文件名（含扩展名，例如 notes.md、data.csv、hello.py）：', '');
+    if (name === null) return;
+    const clean = name.trim();
+    if (!clean) return;
+    if (clean.length > 40 || /[\\/:*?"<>|]/.test(clean)){ alert('文件名不合法'); return; }
+    const low = clean.toLowerCase();
+    if (low.endsWith('.txt')){ newNamed('txt', clean); return; }
+    if (low.endsWith('.bat') || low.endsWith('.cmd')){ newNamed('bat', clean); return; }
+    if (FILES.some(f => f.name === clean)){ alert('已存在同名文件'); return; }
+    const dot = clean.lastIndexOf('.');
+    createFileObj('other', clean, '', dot > 0 ? clean.slice(dot + 1).toLowerCase() : '');
+  }
+
+  function renameFile(f){
+    const nn = prompt('重命名文件（保留扩展名）：', f.name);
+    if (nn === null) return;
+    let name = nn.trim();
+    if (!name) return;
+    const ext = f.type === 'txt' ? '.txt' : '.bat';
+    const low = name.toLowerCase();
+    if ((low.endsWith('.txt') && f.type !== 'txt') || (low.endsWith('.bat') && f.type !== 'bat')){
+      alert('扩展名与文件类型不符');
+      return;
+    }
+    if (!low.endsWith(ext)) name += ext;
+    if (FILES.some(x => x !== f && x.name === name)){ alert('已存在同名文件'); return; }
+    f.name = name;
+    saveFiles();
+    const wid = 'file:' + f.id;
+    if (wins[wid]) closeWin(wid);
+    renderIcons();
+  }
+
+  function deleteFile(f){
+    if (!confirm('确定删除 "' + f.name + '" 吗？删除后无法恢复。')) return;
+    FILES = FILES.filter(x => x !== f);
+    saveFiles();
+    const wid = 'file:' + f.id;
+    if (wins[wid]) closeWin(wid);
+    renderIcons();
+  }
+
+  /* ══════════════════ 桌面图标 & 开始菜单 ══════════════════ */
+  const DESKTOP_ICONS = ['pc','explorer','bin','notepad','calc','paint','term','settings'];
+
+  function renderIcons(){
+    iconsEl.innerHTML = '';
+    DESKTOP_ICONS.forEach(id => {
+      const d = document.createElement('div');
+      d.className = 'icon';
+      d.innerHTML = '<div class="ico">' + ICON[id] + '</div><span>' + APPS[id].name + '</span>';
+      d.addEventListener('click', () => openApp(id));
+      iconsEl.appendChild(d);
+    });
+    FILES.forEach(f => {
+      const d = document.createElement('div');
+      d.className = 'icon';
+      const fico = FILE_ICONS[f.type] || FILE_ICONS.unknown;
+      d.innerHTML = '<div class="ico">' + fico + '</div><span>' + escapeHtml(f.name) + '</span>';
+      d.addEventListener('click', () => {
+        if (d._lp){ d._lp = false; return; }
+        openFile(f);
+      });
+      addLongPress(d, (x, y) => fileMenu(f, x, y));
+      iconsEl.appendChild(d);
+    });
+    renderFileList(document.getElementById('flist'));
+  }
+
+  Object.keys(APPS).forEach(id => {
+    const b = document.createElement('button');
+    b.className = 'sm-item';
+    b.dataset.app = id;
+    b.dataset.name = APPS[id].name;
+    b.innerHTML = '<div class="ico">' + ICON[id] + '</div><span>' + APPS[id].name + '</span>';
+    b.addEventListener('click', () => { closeStart(); openApp(id); });
+    gridEl.appendChild(b);
+  });
+
+  [['newtxt', '新建文本文档', 'txt'], ['newbat', '新建 BAT 文件', 'bat'], ['newother', '新建其他文件…', 'unknown']].forEach(it => {
+    const b = document.createElement('button');
+    b.className = 'sm-item';
+    b.dataset.app = it[0];
+    b.dataset.name = it[1];
+    b.innerHTML = '<div class="ico">' + FILE_ICONS[it[2]] + '</div><span>' + it[1] + '</span>';
+    b.addEventListener('click', () => {
+      closeStart();
+      if (it[0] === 'newother') newOtherFile(); else newFile(it[2]);
+    });
+    gridEl.appendChild(b);
+  });
+
+  $('#smUser').addEventListener('click', () => { closeStart(); openApp('account'); });
+
+  /* 开始按钮图标：四格 */
+  $('#startBtn').innerHTML = '<svg viewBox="0 0 24 24">' +
+    '<rect x="3" y="3" width="8" height="8" rx="2" fill="#4cc2ff"/>' +
+    '<rect x="13" y="3" width="8" height="8" rx="2" fill="#4cc2ff"/>' +
+    '<rect x="3" y="13" width="8" height="8" rx="2" fill="#4cc2ff"/>' +
+    '<rect x="13" y="13" width="8" height="8" rx="2" fill="#4cc2ff"/></svg>';
+
+  function toggleStart(){
+    const open = !startMenu.classList.contains('open');
+    startMenu.classList.toggle('open', open);
+    $('#startBtn').classList.toggle('on', open);
+    if (open) setTimeout(() => $('#smSearch').focus(), 220);
+  }
+  function closeStart(){
+    startMenu.classList.remove('open');
+    $('#startBtn').classList.remove('on');
+  }
+  $('#startBtn').addEventListener('click', e => { e.stopPropagation(); toggleStart(); });
+  $('#smSearch').addEventListener('input', e => {
+    const q = e.target.value.trim().toLowerCase();
+    gridEl.querySelectorAll('.sm-item').forEach(el => {
+      const n = (el.dataset.name || '').toLowerCase();
+      el.style.display = (!q || n.indexOf(q) >= 0 || el.dataset.app.indexOf(q) >= 0) ? '' : 'none';
+    });
+  });
+  document.addEventListener('pointerdown', e => {
+    if (startMenu.classList.contains('open') && !startMenu.contains(e.target) && !e.target.closest('#startBtn')) closeStart();
+  });
+
+  /* ══════════════════ 时钟 ══════════════════ */
+  function tick(){
+    const d = new Date();
+    const hm = String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+    const md = (d.getMonth()+1) + '/' + d.getDate();
+    $('#clock').innerHTML = '<b>' + hm + '</b><span>' + md + '</span>';
+  }
+  tick(); setInterval(tick, 10000);
+
+  /* ══════════════════ 窗口管理 ══════════════════ */
+  function createWindow(id, cfg, iconSvg){
+    if (wins[id]) {
+      const w0 = wins[id];
+      w0.min = false;
+      w0.el.classList.remove('min');
+      focusWin(id);
+      updateTask(id);
+      return;
+    }
+
+    const el = document.createElement('div');
+    el.className = 'win';
+    el.dataset.app = id;
+
+    if (window.innerWidth >= 720) {
+      const w = Math.min(cfg.size[0], window.innerWidth - 120);
+      const h = Math.min(cfg.size[1], window.innerHeight - 160);
+      el.style.width = w + 'px';
+      el.style.height = h + 'px';
+      const baseX = Math.max(24, (window.innerWidth - w) / 2 - 60);
+      const baseY = Math.max(24, (window.innerHeight - h - 58) / 2 - 40);
+      el.style.left = Math.min(baseX + cascade * 48, window.innerWidth - w - 20) + 'px';
+      el.style.top = Math.min(baseY + cascade * 44, window.innerHeight - h - 100) + 'px';
+      cascade = (cascade + 1) % 6;
+    }
+
+    el.innerHTML =
+      '<div class="win-title">' +
+        '<div class="ti">' + iconSvg + '</div>' +
+        '<div class="t">' + cfg.name + '</div>' +
+        '<div class="win-btns">' +
+          '<button data-act="min" aria-label="最小化"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>' +
+          '<button data-act="max" aria-label="最大化"><svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" height="7"/></svg></button>' +
+          '<button data-act="close" class="close" aria-label="关闭"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="win-body"></div>';
+
+    windowsEl.appendChild(el);
+    const body = el.querySelector('.win-body');
+    cfg.build(body, id);
+
+    const taskBtn = document.createElement('button');
+    taskBtn.className = 'tbtn';
+    taskBtn.innerHTML = iconSvg + '<span class="lbl">' + cfg.name + '</span>';
+    taskBtn.title = cfg.name;
+    taskBtn.addEventListener('click', () => {
+      const w2 = wins[id];
+      if (!w2) return;
+      if (w2.min) { w2.min = false; w2.el.classList.remove('min'); focusWin(id); }
+      else if (isTop(id)) { w2.min = true; w2.el.classList.add('min'); }
+      else focusWin(id);
+      updateTask(id);
+    });
+    taskAppsEl.appendChild(taskBtn);
+
+    wins[id] = { el: el, taskBtn: taskBtn, min: false };
+    focusWin(id);
+
+    el.addEventListener('pointerdown', () => focusWin(id), true);
+    el.querySelector('[data-act="close"]').addEventListener('click', () => closeWin(id));
+    el.querySelector('[data-act="min"]').addEventListener('click', () => {
+      wins[id].min = true; el.classList.add('min'); updateTask(id);
+    });
+    el.querySelector('[data-act="max"]').addEventListener('click', () => toggleMax(el));
+    enableDrag(el);
+  }
+
+  function openApp(id){
+    if (!APPS[id]) return;
+    createWindow(id, APPS[id], ICON[id]);
+  }
+
+  function isTop(id){
+    let max = -1, topId = null;
+    Object.keys(wins).forEach(k => {
+      const z = +wins[k].el.style.zIndex || 0;
+      if (!wins[k].min && z > max) { max = z; topId = k; }
+    });
+    return topId === id;
+  }
+
+  function focusWin(id){
+    const w = wins[id];
+    if (!w) return;
+    w.el.style.zIndex = ++zTop;
+    Object.keys(wins).forEach(k => updateTask(k));
+  }
+
+  function updateTask(id){
+    const w = wins[id];
+    if (!w) return;
+    w.taskBtn.classList.toggle('on', !w.min && isTop(id));
+    w.taskBtn.classList.toggle('idle', w.min);
+  }
+
+  function closeWin(id){
+    const w = wins[id];
+    if (!w) return;
+    w.el.remove(); w.taskBtn.remove();
+    delete wins[id];
+    Object.keys(wins).forEach(k => updateTask(k));
+  }
+
+  function toggleMax(el){
+    if (window.innerWidth < 720) return;
+    if (el.dataset.max === '1') {
+      el.style.left = el.dataset.l + 'px'; el.style.top = el.dataset.t + 'px';
+      el.style.width = el.dataset.w + 'px'; el.style.height = el.dataset.h + 'px';
+      el.dataset.max = '0';
+      el.style.borderRadius = '10px';
+    } else {
+      el.dataset.l = parseInt(el.style.left) || 0;
+      el.dataset.t = parseInt(el.style.top) || 0;
+      el.dataset.w = parseInt(el.style.width) || 0;
+      el.dataset.h = parseInt(el.style.height) || 0;
+      el.dataset.max = '1';
+      el.style.left = '0px'; el.style.top = '0px';
+      el.style.width = '100%'; el.style.height = '100%';
+      el.style.borderRadius = '0px';
+    }
+  }
+
+  /* 拖动（桌面端） */
+  function enableDrag(el){
+    const bar = el.querySelector('.win-title');
+    let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0;
+    bar.addEventListener('pointerdown', e => {
+      if (e.target.closest('button')) return;
+      if (window.innerWidth < 720) return;
+      dragging = true; sx = e.clientX; sy = e.clientY;
+      ox = parseInt(el.style.left) || 0; oy = parseInt(el.style.top) || 0;
+      bar.setPointerCapture(e.pointerId);
+      el.style.transition = 'none';
+    });
+    bar.addEventListener('pointermove', e => {
+      if (!dragging) return;
+      const nx = Math.max(-el.offsetWidth + 90, Math.min(window.innerWidth - 60, ox + e.clientX - sx));
+      const ny = Math.max(0, Math.min(window.innerHeight - 120, oy + e.clientY - sy));
+      el.style.left = nx + 'px'; el.style.top = ny + 'px';
+    });
+    bar.addEventListener('pointerup', e => { dragging = false; try{ bar.releasePointerCapture(e.pointerId); }catch(_){} });
+    bar.addEventListener('pointercancel', () => { dragging = false; });
+  }
+
+  /* ══════════════════ 应用：此电脑 ══════════════════ */
+  function buildPC(body){
+    const ua = navigator.userAgent;
+    const isiOS = /iPhone|iPad|iPod/.test(ua);
+    const isMac = /Mac OS X/.test(ua) && !isiOS;
+    const os = isiOS ? 'iOS ' + ((ua.match(/OS (\d+[_\d]*) like/) || [,'?'])[1].replace(/_/g,'.'))
+              : isMac ? 'macOS' : (/Android/.test(ua) ? 'Android' : 'Windows');
+    const vp = window.innerWidth + ' × ' + window.innerHeight;
+    const dpr = window.devicePixelRatio || 1;
+    const mem = navigator.deviceMemory ? navigator.deviceMemory + ' GB' : '未公开';
+    const cores = navigator.hardwareConcurrency || '—';
+
+    body.innerHTML =
+      '<div class="app"><div class="info">' +
+        '<div class="hero"><div class="big">' + ICON.pc + '</div>' +
+          '<div><h1>SimWin 设备</h1><p>' + os + ' · 浏览器内模拟环境</p></div></div>' +
+        row('设备名称', 'SIMWIN-IPHONE') +
+        row('当前账户', currentUser() === 'guest' ? '访客（未登录）' : currentUser()) +
+        row('操作系统', os) +
+        row('浏览器引擎', /CriOS|Chrome/.test(ua) ? 'Chromium (WebKit 内核)' : (/Safari/.test(ua) ? 'WebKit (Safari)' : '未知')) +
+        row('屏幕分辨率', vp + ' · @' + dpr + 'x') +
+        row('处理器核心', cores + ' 核') +
+        row('内存', mem) +
+        row('语言', navigator.language) +
+        row('时区', Intl.DateTimeFormat().resolvedOptions().timeZone) +
+        row('网络', navigator.onLine ? '已连接' : '离线') +
+        '<div class="note">这是纯前端模拟的 Windows 桌面环境，不是真正的虚拟机：界面、窗口、任务栏由 HTML/CSS 绘制，应用逻辑由 JavaScript 实现。所有内容仅保存在本机浏览器中。</div>' +
+      '</div></div>';
+  }
+
+  function row(k, v){
+    return '<div class="row"><span class="k">' + k + '</span><span class="v">' + v + '</span></div>';
+  }
+
+  /* ══════════════════ 应用：回收站 ══════════════════ */
+  function buildBin(body){
+    body.innerHTML = '<div class="app"><div class="empty"><div class="ico">' + ICON.bin + '</div><p>回收站是空的</p></div></div>';
+  }
+
+  /* ══════════════════ 应用：记事本 ══════════════════ */
+  function buildNotepad(body){
+    body.innerHTML =
+      '<div class="app">' +
+        '<div class="bar"><button data-a="save">保存</button><button data-a="clear">清空</button>' +
+        '<span class="hint" id="npHint">自动保存到本机</span></div>' +
+        '<textarea id="np-text" spellcheck="false"></textarea>' +
+      '</div>';
+    const ta = body.querySelector('#np-text');
+    const hint = body.querySelector('#npHint');
+    const KEY = 'simwin.notepad';
+    const saved = localStorage.getItem(KEY);
+    ta.value = saved !== null ? saved
+      : '欢迎使用 SimWin 记事本\n\n· 内容会自动保存在本机浏览器（localStorage）\n· 关闭窗口再打开，内容还在\n· 纯 HTML/CSS/JS 手写，无任何依赖\n';
+    let timer = null;
+    ta.addEventListener('input', () => {
+      clearTimeout(timer);
+      hint.textContent = '正在输入…';
+      timer = setTimeout(() => {
+        try { localStorage.setItem(KEY, ta.value); hint.textContent = '已保存 · ' + new Date().toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit'}); }
+        catch(e){ hint.textContent = '保存失败（无痕模式？）'; }
+      }, 500);
+    });
+    body.querySelector('[data-a="save"]').addEventListener('click', () => {
+      try { localStorage.setItem(KEY, ta.value); hint.textContent = '已保存'; } catch(e){ hint.textContent = '保存失败'; }
+    });
+    body.querySelector('[data-a="clear"]').addEventListener('click', () => {
+      ta.value = ''; localStorage.removeItem(KEY); hint.textContent = '已清空'; ta.focus();
+    });
+  }
+
+  /* ══════════════════ 应用：计算器 ══════════════════ */
+  function buildCalc(body){
+    const keys = [
+      ['C','fn'],['⌫','fn'],['%','fn'],['÷','op'],
+      ['7',''],['8',''],['9',''],['×','op'],
+      ['4',''],['5',''],['6',''],['−','op'],
+      ['1',''],['2',''],['3',''],['+','op'],
+      ['±','fn'],['0',''],['.',''],['=','eq']
+    ];
+    body.innerHTML =
+      '<div class="app"><div class="calc">' +
+        '<div class="calc-display"><div class="expr" id="cExpr">&nbsp;</div><div class="val" id="cVal">0</div></div>' +
+        '<div class="calc-keys">' + keys.map(k =>
+          '<button data-k="' + k[0] + '" class="' + k[1] + '">' + k[0] + '</button>').join('') +
+        '</div></div></div>';
+
+    let expr = '', result = '0';
+    const exprEl = body.querySelector('#cExpr'), valEl = body.querySelector('#cVal');
+
+    function render(){
+      exprEl.innerHTML = expr || '&nbsp;';
+      valEl.textContent = result;
+      valEl.style.fontSize = result.length > 11 ? '20px' : '32px';
+    }
+    function calc(s){
+      const cleaned = s.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-');
+      if (!/^[\d+\-*/.()%\s]+$/.test(cleaned)) throw new Error('bad');
+      const js = cleaned.replace(/%/g,'/100');
+      const v = Function('"use strict";return (' + js + ')')();
+      if (typeof v !== 'number' || !isFinite(v)) throw new Error('bad');
+      return Math.round(v * 1e10) / 1e10;
+    }
+
+    body.querySelectorAll('.calc-keys button').forEach(b => {
+      b.addEventListener('click', () => {
+        const k = b.dataset.k;
+        if (k === 'C') { expr = ''; result = '0'; }
+        else if (k === '⌫') {
+          if (/[0-9.]$/.test(expr)) expr = expr.slice(0, -1);
+          else expr = expr.replace(/[+\-×÷−*/]$/, '');
+        }
+        else if (k === '=') {
+          try {
+            const v = calc(expr);
+            result = String(v);
+            exprEl.dataset.done = expr + ' =';
+            expr = String(v);
+          } catch(e) {
+            result = '错误';
+            expr = '';
+          }
+        }
+        else if (k === '±') {
+          if (expr) expr = expr.charAt(0) === '-' ? expr.slice(1) : '-' + expr;
+        }
+        else {
+          if (['+','−','×','÷'].indexOf(k) >= 0) {
+            expr = expr.replace(/[+\-×÷−]$/, '');
+            if (expr === '') expr = '0';
+          }
+          expr += k;
+        }
+        if (k !== '=' && expr) {
+          try { const v = calc(expr); result = String(v); } catch(e) { /* 输入中不报错 */ }
+        }
+        render();
+      });
+    });
+    render();
+  }
+
+  /* ══════════════════ 应用：画板 ══════════════════ */
+  function buildPaint(body){
+    const colors = ['#111111','#e8554f','#f2b43c','#3fbf6f','#3d8bfd','#a855f7'];
+    let color = colors[0], size = 4;
+
+    body.innerHTML =
+      '<div class="app paint">' +
+        '<div class="bar">' +
+          colors.map(c => '<button class="swatch' + (c === color ? ' on' : '') + '" data-c="' + c + '" style="background:' + c + '"></button>').join('') +
+          '<button data-s="2">细</button><button data-s="4">中</button><button data-s="9">粗</button>' +
+          '<button data-a="clear">清空</button><button data-a="save">保存</button>' +
+        '</div>' +
+        '<div class="canvas-wrap"><canvas id="cv"></canvas></div>' +
+      '</div>';
+
+    const cv = body.querySelector('#cv');
+    const wrap = body.querySelector('.canvas-wrap');
+    const ctx = cv.getContext('2d');
+    let dpr = window.devicePixelRatio || 1;
+    let drawing = false, last = null;
+
+    function resize(){
+      const r = wrap.getBoundingClientRect();
+      dpr = window.devicePixelRatio || 1;
+      const img = cv.width ? cv.toDataURL() : null;
+      cv.width = Math.max(1, Math.round(r.width * dpr));
+      cv.height = Math.max(1, Math.round(r.height * dpr));
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0,0,cv.width,cv.height);
+      ctx.scale(dpr, dpr);
+      ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      if (img) {
+        const im = new Image();
+        im.onload = () => ctx.drawImage(im, 0, 0, r.width, r.height);
+        im.src = img;
+      }
+    }
+    setTimeout(resize, 30);
+    window.addEventListener('resize', () => setTimeout(resize, 60));
+
+    function pos(e){
+      const r = cv.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+    cv.addEventListener('pointerdown', e => {
+      drawing = true; last = pos(e);
+      cv.setPointerCapture(e.pointerId);
+      ctx.strokeStyle = color; ctx.fillStyle = color; ctx.lineWidth = size;
+      ctx.beginPath(); ctx.arc(last.x, last.y, size/2, 0, Math.PI*2); ctx.fill();
+    });
+    cv.addEventListener('pointermove', e => {
+      if (!drawing) return;
+      const p = pos(e);
+      ctx.strokeStyle = color; ctx.lineWidth = size; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(last.x, last.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+      last = p;
+    });
+    const stop = () => { drawing = false; last = null; };
+    cv.addEventListener('pointerup', stop);
+    cv.addEventListener('pointercancel', stop);
+    cv.addEventListener('pointerleave', stop);
+
+    body.querySelectorAll('.swatch').forEach(b => b.addEventListener('click', () => {
+      color = b.dataset.c;
+      body.querySelectorAll('.swatch').forEach(x => x.classList.toggle('on', x === b));
+    }));
+    body.querySelectorAll('[data-s]').forEach(b => b.addEventListener('click', () => { size = +b.dataset.s; }));
+    body.querySelector('[data-a="clear"]').addEventListener('click', () => {
+      ctx.save(); ctx.setTransform(1,0,0,1,0,0);
+      ctx.fillStyle = '#fff'; ctx.fillRect(0,0,cv.width,cv.height); ctx.restore();
+    });
+    body.querySelector('[data-a="save"]').addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.download = 'simwin-paint.png';
+      a.href = cv.toDataURL('image/png');
+      a.click();
+    });
+  }
+
+  /* ══════════════════ 应用：终端 ══════════════════ */
+  function buildTerm(body){
+    body.innerHTML =
+      '<div class="app"><div class="term">' +
+        '<div class="term-out" id="tOut"></div>' +
+        '<div class="term-line"><span class="ps">C:\\Users\\Sim&gt;</span>' +
+        '<input id="tIn" autocomplete="off" autocapitalize="off" spellcheck="false"></div>' +
+      '</div></div>';
+
+    const out = body.querySelector('#tOut'), input = body.querySelector('#tIn');
+    const print = (html, cls) => {
+      const d = document.createElement('div');
+      if (cls) d.className = cls;
+      d.innerHTML = html;
+      out.appendChild(d);
+      out.scrollTop = out.scrollHeight;
+    };
+
+    print('SimWin Terminal [版本 1.0.0]', 'dim');
+    print('输入 <span style="color:#7fb2ff">help</span> 查看可用命令。', 'dim');
+    print('&nbsp;');
+
+    const cmds = {
+      help(){
+        print('可用命令：');
+        print('  help              显示本帮助');
+        print('  dir               列出当前目录');
+        print('  cd &lt;目录&gt;        切换目录（模拟）');
+        print('  echo &lt;文本&gt;       原样输出');
+        print('  date / time       日期 / 时间');
+        print('  ver               版本号');
+        print('  whoami            当前用户');
+        print('  ipconfig          网络信息');
+        print('  notepad / calc    打开应用');
+        print('  cls               清屏');
+        print('  exit              关闭终端');
+      },
+      dir(){
+        print(' 驱动器 C 中的卷是 SIMWIN');
+        print(' C:\\Users\\Sim 的目录');
+        print('&nbsp;');
+        print('2026/11/14  20:57    &lt;DIR&gt;          桌面');
+        print('2026/11/14  20:57    &lt;DIR&gt;          文档');
+        print('2026/11/14  20:57             1,204  readme.txt');
+        print('&nbsp;');
+        print('               1 个文件          1,204 字节');
+      },
+      cd(){ print('（模拟环境中目录不可真正切换）', 'dim'); },
+      echo(a){ print(a || 'ECHO 处于打开状态。'); },
+      date(){ print(new Date().toLocaleDateString('zh-CN')); },
+      time(){ print(new Date().toLocaleTimeString('zh-CN')); },
+      ver(){ print('SimWin 版本 1.0.0（HTML/CSS/JS 模拟）'); },
+      whoami(){ print('simwin\\sim'); },
+      ipconfig(){
+        print('无线局域网适配器 WLAN:');
+        print('   连接特定的 DNS 后缀 . . . . . . . : simwin.local');
+        print('   IPv4 地址 . . . . . . . . . . . . : 192.168.1.23');
+        print('   子网掩码  . . . . . . . . . . . . : 255.255.255.0');
+        print('   默认网关. . . . . . . . . . . . . : 192.168.1.1');
+      },
+      notepad(){ openApp('notepad'); print('已启动 记事本。', 'dim'); },
+      calc(){ openApp('calc'); print('已启动 计算器。', 'dim'); },
+      cls(){ out.innerHTML = ''; },
+      exit(){ closeWin('term'); }
+    };
+
+    input.addEventListener('keydown', e => {
+      if (e.key !== 'Enter') return;
+      const raw = input.value.trim();
+      input.value = '';
+      print('<span class="path">C:\\Users\\Sim&gt;</span> ' + escapeHtml(raw));
+      if (!raw) return;
+      const parts = raw.split(/\s+/);
+      const name = parts[0].toLowerCase();
+      if (cmds[name]) {
+        try { cmds[name](parts.slice(1).join(' ')); } catch(err){ print('命令执行出错。', 'err'); }
+      } else {
+        print("'" + escapeHtml(name) + "' 不是内部或外部命令，也不是可运行的程序。", 'err');
+      }
+    });
+    setTimeout(() => { try { input.focus({ preventScroll: true }); } catch(_){} }, 260);
+  }
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  /* ══════════════════ TXT / BAT 文件窗口 ══════════════════ */
+  function openFile(file){
+    const wid = 'file:' + file.id;
+    const isBat = file.type === 'bat';
+    const isOther = file.type === 'other';
+    const icon = isOther ? FILE_ICONS.unknown : FILE_ICONS[file.type];
+    createWindow(wid, {
+      name: file.name,
+      size: isBat ? [640, 520] : (isOther ? [520, 380] : [640, 460]),
+      build: (b, id) => {
+        if (isBat) buildBatEditor(b, file);
+        else if (isOther && file.data) buildBinaryView(b, file);
+        else if (isOther) buildUnknownPrompt(b, file);
+        else buildTxtEditor(b, file);
+      }
+    }, icon);
+  }
+
+  /* 二进制文件（上传的副本）：信息卡 + 下载 */
+  function buildBinaryView(body, file){
+    body.innerHTML =
+      '<div class="app"><div class="empty" style="padding:20px">' +
+        '<div class="ico">' + FILE_ICONS.unknown + '</div>' +
+        '<p style="font-size:13px;color:#cfd5df">' + escapeHtml(file.name) + '</p>' +
+        '<p class="dim2" style="margin-top:4px">' + escapeHtml(file.mime || '未知类型') +
+          ' · ' + formatSize(fileSize(file)) + ' · 二进制文件无法预览</p>' +
+        '<p class="dim2">这是从设备导入的文件副本，可以随时原样下载回去</p>' +
+        '<div class="dlg-btns">' +
+          '<button class="primary" data-a="dl">下载到设备</button>' +
+        '</div>' +
+      '</div></div>';
+    body.querySelector('[data-a="dl"]').addEventListener('click', () => downloadFile(file));
+  }
+
+  /* 未知类型：Windows 风格“如何打开此文件” */
+  function buildUnknownPrompt(body, file){
+    const ext = file.ext || file.name.split('.').pop() || '?';
+    body.innerHTML =
+      '<div class="app"><div class="empty" style="padding:20px">' +
+        '<div class="ico">' + FILE_ICONS.unknown + '</div>' +
+        '<p style="font-size:13px;color:#cfd5df">SimWin 无法打开“' + escapeHtml(file.name) + '”</p>' +
+        '<p class="dim2" style="margin-top:0">未知文件类型（.' + escapeHtml(ext) + '），要如何打开这个文件？</p>' +
+        '<div class="dlg-btns">' +
+          '<button class="primary" data-a="np">以记事本打开</button>' +
+          '<button data-a="cancel">取消</button>' +
+        '</div>' +
+      '</div></div>';
+    body.querySelector('[data-a="np"]').addEventListener('click', () => buildTxtEditor(body, file));
+    body.querySelector('[data-a="cancel"]').addEventListener('click', () => {
+      const win = body.closest('.win');
+      if (win) closeWin(win.dataset.app);
+    });
+  }
+
+  /* ══════════════════ 账户窗口 ══════════════════ */
+  function buildAccount(body, notice){
+    const u = currentUser();
+    const guest = u === 'guest';
+    const letter = guest ? 'G' : u.charAt(0).toUpperCase();
+    body.innerHTML =
+      '<div class="app"><div class="settings">' +
+        '<h2>当前账户</h2>' +
+        '<div class="row">' +
+          '<span class="k"><span class="sm-avatar mini">' + letter + '</span>' + (guest ? '访客模式' : escapeHtml(u)) + '</span>' +
+          '<span class="v">' + FILES.length + ' 个文件 · 本机存储</span>' +
+        '</div>' +
+        (guest
+          ? '<div class="note">当前以访客身份使用，文件保存在本机“访客空间”。注册并登录后，文件将按账户分开保存。</div>'
+          : '<div class="row"><span class="k">退出登录，回到访客模式</span><button class="inline-btn" data-a="logout">退出登录</button></div>') +
+        '<h2>登录已有账户</h2>' +
+        '<div class="field"><label>用户名</label><input id="ac-luser" autocomplete="off" autocapitalize="off"></div>' +
+        '<div class="field"><label>密码</label><input id="ac-lpass" type="password"></div>' +
+        '<div class="form-row"><button class="primary" data-a="login">登录</button></div>' +
+        '<h2>注册新账户</h2>' +
+        '<div class="field"><label>用户名（2–16 个字符，不含空格）</label><input id="ac-ruser" autocomplete="off" autocapitalize="off"></div>' +
+        '<div class="field"><label>密码（至少 4 位）</label><input id="ac-rpass" type="password"></div>' +
+        '<div class="field"><label>确认密码</label><input id="ac-rpass2" type="password"></div>' +
+        '<div class="form-row"><button class="primary" data-a="register">注册并登录</button></div>' +
+        '<div class="msg" id="ac-msg"></div>' +
+        '<div class="note">演示环境：账户和密码只以混淆形式保存在本机浏览器里，不会上传到任何服务器，请勿使用真实密码。每个账户的 TXT / BAT / 其他文件相互隔离。</div>' +
+      '</div></div>';
+
+    const msg = body.querySelector('#ac-msg');
+    const say = (t, ok) => { msg.textContent = t; msg.className = 'msg ' + (ok ? 'ok' : 'err'); };
+    if (notice) say(notice, true);
+
+    const logoutBtn = body.querySelector('[data-a="logout"]');
+    if (logoutBtn) logoutBtn.addEventListener('click', () => {
+      switchUser('guest');
+      buildAccount(body, '已退出登录，回到访客模式');
+    });
+
+    body.querySelector('[data-a="login"]').addEventListener('click', () => {
+      const name = body.querySelector('#ac-luser').value.trim();
+      const pass = body.querySelector('#ac-lpass').value;
+      if (!name || !pass){ say('请输入用户名和密码'); return; }
+      const accs = getAccounts();
+      if (!accs[name]){ say('账户不存在，请先在下方注册'); return; }
+      if (accs[name].pass !== hashPass(pass)){ say('密码错误'); return; }
+      switchUser(name);
+      buildAccount(body, '登录成功！当前账户：' + name + '，桌面已切换为该账户的文件。');
+    });
+
+    body.querySelector('[data-a="register"]').addEventListener('click', () => {
+      const name = body.querySelector('#ac-ruser').value.trim();
+      const p1 = body.querySelector('#ac-rpass').value;
+      const p2 = body.querySelector('#ac-rpass2').value;
+      if (!/^\S{2,16}$/.test(name)){ say('用户名需 2–16 个字符且不含空格'); return; }
+      if (p1.length < 4){ say('密码至少 4 位'); return; }
+      if (p1 !== p2){ say('两次输入的密码不一致'); return; }
+      const accs = getAccounts();
+      if (accs[name]){ say('该用户名已被注册'); return; }
+      accs[name] = { pass: hashPass(p1), created: Date.now() };
+      try { localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accs)); } catch(e){ say('保存失败（存储空间不足？）'); return; }
+      switchUser(name);
+      buildAccount(body, '注册成功，已登录为 ' + name + '。现在创建的文件只属于这个账户。');
+    });
+  }
+
+  function buildTxtEditor(body, file){
+    body.innerHTML =
+      '<div class="app">' +
+        '<div class="bar"><button data-a="save">保存</button><button data-a="dl">下载</button><span class="hint">自动保存到本机</span></div>' +
+        '<textarea id="f-text" spellcheck="false"></textarea>' +
+      '</div>';
+    const ta = body.querySelector('#f-text');
+    const hint = body.querySelector('.hint');
+    ta.value = file.content || '';
+    let timer = null;
+    function doSave(){
+      file.content = ta.value;
+      saveFiles();
+      hint.textContent = '已保存 · ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    }
+    ta.addEventListener('input', () => {
+      hint.textContent = '正在编辑…';
+      clearTimeout(timer);
+      timer = setTimeout(doSave, 600);
+    });
+    body.querySelector('[data-a="save"]').addEventListener('click', () => {
+      clearTimeout(timer); doSave(); ta.focus();
+    });
+    body.querySelector('[data-a="dl"]').addEventListener('click', () => {
+      clearTimeout(timer); doSave(); downloadFile(file);
+    });
+    setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch(_){} }, 260);
+  }
+
+  function buildBatEditor(body, file){
+    body.innerHTML =
+      '<div class="app">' +
+        '<div class="bar"><button data-a="save">保存</button><button data-a="run" class="run">运行 ▶</button><button data-a="dl">下载</button>' +
+        '<span class="hint">脚本将在模拟终端中执行</span></div>' +
+        '<textarea id="f-text" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>' +
+        '<div class="bat-out"><span class="dim">点击「运行 ▶」执行脚本</span></div>' +
+      '</div>';
+    const ta = body.querySelector('#f-text');
+    const hint = body.querySelector('.hint');
+    const out = body.querySelector('.bat-out');
+    ta.value = file.content || '';
+    let timer = null;
+    let running = false;
+    function doSave(){
+      file.content = ta.value;
+      saveFiles();
+      hint.textContent = '已保存 · ' + new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+    }
+    ta.addEventListener('input', () => {
+      hint.textContent = '正在编辑…';
+      clearTimeout(timer);
+      timer = setTimeout(doSave, 600);
+    });
+    body.querySelector('[data-a="save"]').addEventListener('click', () => {
+      clearTimeout(timer); doSave();
+    });
+    body.querySelector('[data-a="dl"]').addEventListener('click', () => {
+      clearTimeout(timer); doSave(); downloadFile(file);
+    });
+    body.querySelector('[data-a="run"]').addEventListener('click', () => {
+      if (running) return;
+      clearTimeout(timer);
+      doSave();
+      running = true;
+      out.innerHTML = '';
+      batRun(file.content.split(/\r?\n/), out, () => { running = false; });
+    });
+    setTimeout(() => { try { ta.focus({ preventScroll: true }); } catch(_){} }, 260);
+  }
+
+  /* BAT 逐行解释执行 */
+  function batRun(lines, out, done){
+    const write = (html, cls) => {
+      const d = document.createElement('div');
+      if (cls) d.className = cls;
+      d.innerHTML = html;
+      out.appendChild(d);
+      out.scrollTop = out.scrollHeight;
+    };
+    const now = new Date();
+    let i = 0;
+    (function step(){
+      if (i >= lines.length){ write('— 脚本运行结束 —', 'dim'); done(); return; }
+      const raw = lines[i++];
+      const s = raw.trim();
+      const low = s.toLowerCase();
+      if (!s || low === 'rem' || low.indexOf('rem ') === 0 || low.indexOf('::') === 0
+        || low === '@echo off' || low === '@echo on') return void setTimeout(step, 10);
+      if (low === 'pause'){ write('请按任意键继续. . . （模拟环境自动继续）', 'dim'); return void setTimeout(step, 500); }
+      if (low === 'cls'){ out.innerHTML = ''; return void setTimeout(step, 10); }
+      if (low === 'echo.' || low === 'echo'){ write('&nbsp;'); return void setTimeout(step, 60); }
+      if (low.indexOf('echo ') === 0){
+        const t = s.slice(5)
+          .replace(/%time%/g, now.toLocaleTimeString('zh-CN'))
+          .replace(/%date%/g, now.toLocaleDateString('zh-CN'))
+          .replace(/%random%/g, String(Math.floor(Math.random() * 32768)));
+        write(escapeHtml(t) || '&nbsp;');
+        return void setTimeout(step, 60);
+      }
+      if (low === 'dir'){
+        write(' 驱动器 C 中的卷是 SIMWIN');
+        write(' C:\\Users\\Sim 的目录');
+        write('&nbsp;');
+        write('2026/11/15  07:40    &lt;DIR&gt;          桌面');
+        write('2026/11/15  07:40    &lt;DIR&gt;          文档');
+        write('2026/11/15  07:40    &lt;DIR&gt;          下载');
+        write('&nbsp;');
+        write('               0 个文件              0 字节');
+        return void setTimeout(step, 90);
+      }
+      if (low === 'date'){ write(now.toLocaleDateString('zh-CN')); return void setTimeout(step, 60); }
+      if (low === 'time'){ write(now.toLocaleTimeString('zh-CN')); return void setTimeout(step, 60); }
+      if (low === 'ver'){ write('SimWin 批处理模拟器 [版本 1.0.0]'); return void setTimeout(step, 60); }
+      if (low === 'whoami'){ write('simwin\\sim'); return void setTimeout(step, 60); }
+      if (low.indexOf('start') === 0){
+        const target = (s.split(/\s+/)[1] || '').toLowerCase().replace(/\.exe$/, '');
+        const map = { calc:'calc', notepad:'notepad', paint:'paint', mspaint:'paint', cmd:'term', term:'term', settings:'settings' };
+        if (map[target]){ openApp(map[target]); write('已启动 ' + target, 'dim'); }
+        else write('start: 无法识别 "' + escapeHtml(target || '') + '"', 'err');
+        return void setTimeout(step, 250);
+      }
+      if (low.indexOf('title') === 0 || low.indexOf('color') === 0 || low === 'cd'
+        || low.indexOf('cd ') === 0 || low.indexOf('set ') === 0 || low.indexOf('@set ') === 0){
+        return void setTimeout(step, 10);
+      }
+      if (low === 'exit'){ write('— 脚本已退出 —', 'dim'); done(); return; }
+      write('"' + escapeHtml(s) + '" 不是内部或外部命令（模拟环境暂不支持）', 'err');
+      setTimeout(step, 120);
+    })();
+  }
+
+  /* ══════════════════ 长按 / 右键 菜单 ══════════════════ */
+  const ctxEl = document.getElementById('ctxMenu');
+  function hideMenu(){ ctxEl.classList.remove('show'); }
+  function showMenu(x, y, items){
+    ctxEl.innerHTML = '';
+    items.forEach(it => {
+      if (it === '-'){
+        const s = document.createElement('div');
+        s.className = 'sep';
+        ctxEl.appendChild(s);
+        return;
+      }
+      const b = document.createElement('button');
+      b.textContent = it.label;
+      if (it.danger) b.className = 'danger';
+      b.addEventListener('click', () => { hideMenu(); it.action(); });
+      ctxEl.appendChild(b);
+    });
+    ctxEl.classList.add('show');
+    const r = ctxEl.getBoundingClientRect();
+    ctxEl.style.left = Math.max(8, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
+    ctxEl.style.top = Math.max(8, Math.min(y, window.innerHeight - r.height - 80)) + 'px';
+  }
+  document.addEventListener('pointerdown', e => {
+    if (ctxEl.classList.contains('show') && !ctxEl.contains(e.target)) hideMenu();
+  });
+
+  function addLongPress(el, handler, filter){
+    let t = null, sx = 0, sy = 0;
+    el.addEventListener('touchstart', e => {
+      if (filter && !filter(e.target)) return;
+      const p = e.touches[0];
+      sx = p.clientX; sy = p.clientY;
+      t = setTimeout(() => { t = null; el._lp = true; handler(p.clientX, p.clientY); }, 550);
+    }, { passive: true });
+    el.addEventListener('touchmove', e => {
+      if (t){
+        const p = e.touches[0];
+        if (Math.abs(p.clientX - sx) > 12 || Math.abs(p.clientY - sy) > 12){ clearTimeout(t); t = null; }
+      }
+    }, { passive: true });
+    el.addEventListener('touchend', () => { if (t){ clearTimeout(t); t = null; el._lp = false; } });
+    el.addEventListener('touchcancel', () => { if (t){ clearTimeout(t); t = null; } });
+    el.addEventListener('contextmenu', e => {
+      if (filter && !filter(e.target)) return;
+      e.preventDefault();
+      handler(e.clientX, e.clientY);
+    });
+  }
+
+  function fileMenu(f, x, y){
+    showMenu(x, y, [
+      { label: '打开', action: () => openFile(f) },
+      { label: '下载到设备', action: () => downloadFile(f) },
+      { label: '重命名', action: () => renameFile(f) },
+      '-',
+      { label: '删除', danger: true, action: () => deleteFile(f) }
+    ]);
+  }
+
+  function desktopMenu(x, y){
+    showMenu(x, y, [
+      { label: '新建文本文档', action: () => newFile('txt') },
+      { label: '新建 BAT 文件', action: () => newFile('bat') },
+      { label: '新建其他文件…', action: () => newOtherFile() },
+      '-',
+      { label: '账户', action: () => openApp('account') },
+      { label: '更改壁纸和颜色', action: () => openApp('settings') },
+      { label: '刷新桌面', action: () => renderIcons() }
+    ]);
+  }
+
+  const desktopEl = document.getElementById('desktop');
+  addLongPress(desktopEl, desktopMenu, t => !t.closest('.icon'));
+
+  /* ══════════════════ 应用：设置 ══════════════════ */
+  function buildSettings(body){
+    const wall = document.body.dataset.wall || 'bloom';
+    const accent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+    const accents = ['#4cc2ff','#4ade80','#f472b6','#fbbf24','#a78bfa'];
+
+    body.innerHTML =
+      '<div class="app"><div class="settings">' +
+        '<h2>个性化 · 背景</h2>' +
+        '<div class="wall-list">' +
+          '<button class="wall-opt' + (wall === 'bloom' ? ' on' : '') + '" data-w="bloom"><div class="prev a"></div><span>蓝色光晕</span></button>' +
+          '<button class="wall-opt' + (wall === 'sunset' ? ' on' : '') + '" data-w="sunset"><div class="prev b"></div><span>日落</span></button>' +
+          '<button class="wall-opt' + (wall === 'mono' ? ' on' : '') + '" data-w="mono"><div class="prev c"></div><span>石墨</span></button>' +
+        '</div>' +
+        '<h2>个性化 · 强调色</h2>' +
+        '<div class="colors">' +
+          accents.map(c => '<button data-ac="' + c + '" style="background:' + c + '" class="' + (c === accent ? 'on' : '') + '"></button>').join('') +
+        '</div>' +
+        '<h2>关于</h2>' +
+        row('产品', 'SimWin 1.0.0') +
+        row('技术', 'HTML / CSS / JavaScript') +
+        row('依赖', '无') +
+        row('数据存储', '仅本机 localStorage') +
+        '<h2>维护</h2>' +
+        '<div class="row"><span class="k">清除本机数据</span><button data-a="reset" style="height:28px;padding:0 12px;border-radius:6px;border:1px solid rgba(255,255,255,.14);background:rgba(232,17,35,.18);color:#ffb3b3;font-size:12px;font-family:inherit">清除</button></div>' +
+      '</div></div>';
+
+    body.querySelectorAll('.wall-opt').forEach(b => b.addEventListener('click', () => {
+      document.body.dataset.wall = b.dataset.w;
+      body.querySelectorAll('.wall-opt').forEach(x => x.classList.toggle('on', x === b));
+      try { localStorage.setItem('simwin.wall', b.dataset.w); } catch(_){}
+    }));
+    body.querySelectorAll('[data-ac]').forEach(b => b.addEventListener('click', () => {
+      document.documentElement.style.setProperty('--accent', b.dataset.ac);
+      body.querySelectorAll('[data-ac]').forEach(x => x.classList.toggle('on', x === b));
+      try { localStorage.setItem('simwin.accent', b.dataset.ac); } catch(_){}
+    }));
+    body.querySelector('[data-a="reset"]').addEventListener('click', () => {
+      try { localStorage.clear(); } catch(_){}
+      location.reload();
+    });
+  }
+
+  /* 恢复设置 */
+  try {
+    const w = localStorage.getItem('simwin.wall');
+    if (w) document.body.dataset.wall = w;
+    const a = localStorage.getItem('simwin.accent');
+    if (a) document.documentElement.style.setProperty('--accent', a);
+  } catch(_){}
+
+  renderIcons();
+  refreshUserBadge();
+
+  /* ══════════════════ 电源 ══════════════════ */
+  $('#powerBtn').addEventListener('click', () => {
+    closeStart();
+    Object.keys(wins).forEach(k => closeWin(k));
+    $('#shutdown').classList.add('show');
+  });
+  $('#powerOn').addEventListener('click', () => {
+    $('#shutdown').classList.remove('show');
+  });
+
+  /* 开机默认打开一个窗口？留空，让用户自己点 */
+
+  /* 控制台调试接口 */
+  window.SimWin = {
+    open: openApp, close: closeWin, apps: APPS,
+    newFile: newFile, newOtherFile: newOtherFile, openFile: openFile,
+    download: downloadFile, importFile: importDeviceFile,
+    files: () => FILES, user: currentUser, accounts: getAccounts, switchUser: switchUser
+  };
+})();
+</script>
+</body>
+</html>
